@@ -1,0 +1,71 @@
+
+services:
+  # ─── PostgreSQL Database ────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: byteshop-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-byteshop}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-byteshop_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-byteshop}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-byteshop}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - byteshop-network
+
+  # ─── NestJS API Server ─────────────────────────────
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: byteshop-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-byteshop}:${POSTGRES_PASSWORD:-byteshop_secret}@postgres:5432/${POSTGRES_DB:-byteshop}?schema=public
+      JWT_SECRET: ${JWT_SECRET:-super-secret-change-me-in-production}
+      JWT_EXPIRY: ${JWT_EXPIRY:-15m}
+      REFRESH_EXPIRY_DAYS: ${REFRESH_EXPIRY_DAYS:-7}
+      NODE_ENV: ${NODE_ENV:-development}
+      PORT: 3000
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-ByteShop <noreply@byteshop.com>}
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+    networks:
+      - byteshop-network
+
+  # ─── Nginx Reverse Proxy ───────────────────────────
+  nginx:
+    image: nginx:alpine
+    container_name: byteshop-nginx
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      - byteshop-network
+
+volumes:
+  postgres_data:
+    driver: local
+
+networks:
+  byteshop-network:
+    driver: bridge
